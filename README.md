@@ -131,3 +131,42 @@ Destino:
 
 O script trata os snapshots como imutáveis. Se o mesmo `execution_id` já existir
 no Volume, ele termina com erro em vez de sobrescrever os arquivos.
+
+## Camada Bronze
+
+A Bronze usa Databricks Auto Loader para ingerir somente arquivos ainda não
+registrados nos checkpoints. Cada série possui tabela e checkpoint próprios:
+
+| Série | Filtro de arquivo | Tabela | Checkpoint |
+|---|---|---|---|
+| SELIC (11) | `selic.json` | `bronze_selic` | `_checkpoints/bronze_selic` |
+| IPCA (433) | `ipca.json` | `bronze_ipca` | `_checkpoints/bronze_ipca` |
+
+As tabelas são Delta gerenciadas no Unity Catalog. Os campos `data` e `valor`
+permanecem como strings; tipagem e regras de negócio pertencem à Silver.
+
+Colunas da Bronze:
+
+- `data` e `valor`: conteúdo bruto do BCB como string;
+- `codigo_serie` e `nome_serie`: identificação da fonte;
+- `arquivo_origem` e `caminho_origem`: linhagem do arquivo;
+- `data_ingestao`: timestamp técnico da carga;
+- `dados_resgatados`: conteúdo inesperado preservado pelo Auto Loader.
+
+O notebook `notebooks/01_bronze.py` recebe os parâmetros `catalog`, `schema` e
+`volume`. A leitura usa JSON multiline, schema explícito, `pathGlobFilter` e
+`Trigger.AvailableNow()`. Cada execução processa os arquivos chegados desde o
+último checkpoint e termina.
+
+### Validação incremental
+
+A primeira execução carregou o snapshot completo. Uma segunda execução, sem
+novo upload, preservou as contagens e reportou zero novas linhas:
+
+| Tabela | Total após 1ª execução | Total após 2ª execução | Novas na 2ª |
+|---|---:|---:|---:|
+| `bronze_selic` | 1.255 | 1.255 | 0 |
+| `bronze_ipca` | 60 | 60 | 0 |
+
+Ambas foram confirmadas no Unity Catalog como tabelas gerenciadas no formato
+Delta, com `data` e `valor` armazenados como `STRING`.
