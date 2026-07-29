@@ -1,0 +1,44 @@
+# Plano de trabalho local
+ROADMAP.md
+
+# Ambientes virtuais Python
+.venv/
+venv/
+env/
+
+# Cache e artefatos Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Dados e arquivos gerados localmente
+data/raw/
+data/output/
+*.log
+
+# Segredos e configurações locais
+.env
+.env.*
+!.env.example
+.databrickscfg
+
+# Databricks
+.databricks/
+.tools/
+
+# Editores e sistema operacional
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
