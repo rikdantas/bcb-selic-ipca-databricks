@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from bcb_pipeline.config import PipelineConfig, SeriesConfig
+from .config import PipelineConfig, SeriesConfig
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession

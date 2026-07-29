@@ -170,3 +170,29 @@ novo upload, preservou as contagens e reportou zero novas linhas:
 
 Ambas foram confirmadas no Unity Catalog como tabelas gerenciadas no formato
 Delta, com `data` e `valor` armazenados como `STRING`.
+
+## Camada Silver
+
+A Silver converte o contrato bruto, valida as conversões, deduplica a origem e
+consolida os dados por `MERGE`:
+
+| Tabela | Grão | Chave de negócio |
+|---|---|---|
+| `silver_selic` | uma observação diária da SELIC | `data_referencia` |
+| `silver_ipca` | uma observação mensal do IPCA | `data_referencia` |
+
+`data_referencia` é armazenada como `DATE` e `valor` como `DECIMAL(18,6)`.
+Datas, valores nulos/inválidos ou dados resgatados pelo Auto Loader causam falha
+explícita. Se houver mais de uma versão para a mesma chave, vence a de ingestão
+mais recente; o caminho do arquivo resolve empates deterministicamente.
+
+O `MERGE` insere chaves novas e atualiza somente quando o valor mudou. Assim,
+uma reexecução idêntica não produz inserts nem updates:
+
+| Tabela | 1ª execução | 2ª execução | Total | Chaves distintas |
+|---|---:|---:|---:|---:|
+| `silver_selic` | 1.255 inserts | 0 inserts / 0 updates | 1.255 | 1.255 |
+| `silver_ipca` | 60 inserts | 0 inserts / 0 updates | 60 | 60 |
+
+As colunas `arquivo_origem`, `caminho_origem`, `data_ingestao_origem` e
+`data_atualizacao` preservam a linhagem da versão consolidada.

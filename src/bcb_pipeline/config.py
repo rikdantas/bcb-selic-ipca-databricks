@@ -19,12 +19,13 @@ def validate_identifier(value: str, field_name: str) -> str:
 
 @dataclass(frozen=True)
 class SeriesConfig:
-    """Metadados de uma série ingerida na Bronze."""
+    """Metadados de uma série processada pelo pipeline."""
 
     series_id: int
     name: str
     filename: str
     bronze_table: str
+    silver_table: str
 
 
 SERIES_CONFIGS = (
@@ -33,12 +34,14 @@ SERIES_CONFIGS = (
         name="SELIC diária",
         filename="selic.json",
         bronze_table="bronze_selic",
+        silver_table="silver_selic",
     ),
     SeriesConfig(
         series_id=433,
         name="IPCA mensal",
         filename="ipca.json",
         bronze_table="bronze_ipca",
+        silver_table="silver_ipca",
     ),
 )
 
