@@ -3,6 +3,97 @@
 Pipeline de dados para consolidar as séries públicas SELIC diária e IPCA mensal
 do Sistema Gerenciador de Séries Temporais do Banco Central do Brasil.
 
+## Arquitetura
+
+```text
+SGS/BCB
+  │
+  ├── script Python local (retry, backoff e validação)
+  ▼
+selic.json + ipca.json
+  │
+  ├── upload imutável pela CLI
+  ▼
+Unity Catalog Volume
+  │
+  ├── Auto Loader + checkpoint
+  ▼
+Bronze Delta (contrato bruto como string)
+  │
+  ├── tipagem, qualidade, deduplicação e MERGE
+  ▼
+Silver Delta (uma tabela por série)
+  │
+  ├── composição mensal, fórmula de Fisher e MERGE
+  ▼
+Gold Delta (uma linha por mês)
+```
+
+As três camadas são orquestradas por um Databricks Workflow serverless definido
+como código em `databricks.yml`. A extração ocorre fora do Databricks porque o
+Free Edition restringe o acesso de saída à API do BCB.
+
+## Pré-requisitos
+
+- Python 3.10 ou superior;
+- Databricks Free Edition com Unity Catalog;
+- Databricks CLI moderna, versão 1.9.0 ou superior;
+- Git e um shell compatível com Bash para o upload automatizado.
+
+## Reprodução do zero
+
+1. Clone o repositório e entre na pasta do projeto.
+2. Crie o ambiente virtual, instale a única dependência local e rode os testes:
+
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   python -m pip install -r requirements.txt
+   python -m unittest discover -v
+   ```
+
+3. No Catalog Explorer, crie o schema `bcb_case` e o Volume gerenciado
+   `landing` no catálogo padrão do workspace.
+4. Instale a Databricks CLI e autentique um perfil:
+
+   ```bash
+   databricks auth login \
+     --host https://<url-do-workspace> \
+     --profile bcb-case
+   ```
+
+5. Extraia os dados e anote a pasta `<execution_id>` exibida no log:
+
+   ```bash
+   python extract/extract_bcb.py
+   ```
+
+6. Envie o snapshot ao Volume:
+
+   ```bash
+   scripts/upload_to_volume.sh \
+     --catalog <catalogo-do-workspace> \
+     --profile bcb-case \
+     data/raw/<execution_id>
+   ```
+
+7. Valide, publique e execute o Workflow:
+
+   ```bash
+   databricks bundle validate --profile bcb-case \
+     --var="catalog=<catalogo-do-workspace>"
+
+   databricks bundle deploy --profile bcb-case \
+     --var="catalog=<catalogo-do-workspace>"
+
+   databricks bundle run bcb_pipeline --profile bcb-case
+   ```
+
+Os valores padrão de schema, Volume e período já são `bcb_case`, `landing` e
+2020–2024. Para usar nomes diferentes, informe também `--var="schema=..."` e
+`--var="volume=..."` no `validate` e no `deploy`. As seções seguintes detalham
+cada etapa e suas decisões técnicas.
+
 ## Objetos do Unity Catalog
 
 O ambiente foi preparado no Databricks Free Edition pelo Catalog Explorer, sem
@@ -81,7 +172,7 @@ publicação consistente dos arquivos.
 
 O upload manual pelo Catalog Explorer é o caminho de contingência. Para uma
 execução reproduzível, o projeto também fornece automação pela Databricks CLI
-moderna (versão 0.205 ou superior).
+moderna (versão 1.9.0 ou superior).
 
 Há dois passos de configuração por ambiente que não podem ser descobertos pelo
 repositório: a URL do workspace e o nome do catálogo. A autenticação OAuth
@@ -295,6 +386,14 @@ databricks bundle deploy --profile <perfil> \
 O job limita a concorrência a uma execução para impedir que dois processos
 escrevam simultaneamente nas mesmas tabelas e checkpoints.
 
+Parâmetros diferentes também podem ser fornecidos no momento da execução do job
+já implantado:
+
+```bash
+databricks bundle run bcb_pipeline --profile <perfil> \
+  --params catalog=<catalogo>,schema=<schema>,volume=<volume>
+```
+
 ### Validação do Workflow
 
 O Bundle foi validado, implantado e executado no Databricks Free Edition. Uma
@@ -308,3 +407,56 @@ O Bundle foi validado, implantado e executado no Databricks Free Edition. Uma
 
 As consultas, resultados da carga inicial e comparação de duas execuções
 consecutivas estão em [`evidence/README.md`](evidence/README.md).
+
+## Idempotência por camada
+
+- **Bronze:** o Auto Loader registra cada arquivo no checkpoint exclusivo da
+  série. Um arquivo já processado não é ingerido novamente.
+- **Silver:** o `MERGE` usa `data_referencia` como chave. Novas datas são
+  inseridas e uma chave existente só é atualizada se `valor` mudou.
+- **Gold:** o `MERGE` usa `mes_referencia`. Um mês só é atualizado quando pelo
+  menos uma das métricas calculadas mudou.
+
+O landing é imutável: cada extração recebe um novo `execution_id` e o upload
+recusa sobrescrita. Isso preserva a rastreabilidade sem comprometer a
+idempotência das tabelas analíticas.
+
+## Estratégia de backfill
+
+1. Execute a extração local para o intervalo histórico desejado. Isso cria uma
+   nova pasta de snapshot, sem alterar arquivos anteriores.
+2. Envie a nova pasta ao mesmo Volume. O Auto Loader consumirá apenas os
+   arquivos ainda não registrados nos checkpoints.
+3. Execute o Workflow. A Silver deduplica as chaves recebidas e o `MERGE`
+   insere datas ausentes ou atualiza valores corrigidos.
+4. Recalcule a Gold para o **horizonte analítico completo**, não apenas para o
+   trecho extraído. Para este case, mantenha `start_month=2020-01-01` e
+   `end_month=2024-12-01`.
+
+Separar o intervalo da extração do horizonte da Gold é importante: uma correção
+histórica pode alterar os acumulados dos 11 meses seguintes. Para ampliar o
+horizonte além de 2024, carregue primeiro todos os meses adicionais e então
+execute:
+
+```bash
+databricks bundle run bcb_pipeline --profile <perfil> \
+  --params start_month=2020-01-01,end_month=<novo-ultimo-mes>
+```
+
+## Limitações e interpretação
+
+- O pipeline foi dimensionado para o recorte fechado de 2020–2024. A validação
+  Gold exige todos os meses do horizonte informado e falha diante de lacunas.
+- A “taxa acumulada em 12 meses” é ambígua no enunciado. Por isso, a Gold
+  entrega SELIC, IPCA e juro real acumulados em 12 meses, sempre por composição
+  de fatores.
+- A média diária da SELIC é mantida como métrica solicitada, mas não é
+  comparada diretamente ao IPCA mensal. O juro real usa a SELIC composta no mês
+  e a fórmula de Fisher.
+- Os primeiros 11 acumulados móveis são nulos por desenho, pois não há uma
+  janela completa de 12 meses.
+- As faixas plausíveis são alarmes operacionais amplos, não previsões nem
+  limites econômicos definitivos.
+- O script de extração sempre baixa as duas séries. Em um backfill muito grande,
+  os limites de consulta da API do BCB podem exigir divisão em intervalos
+  menores, cada um publicado como snapshot independente.
