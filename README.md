@@ -305,3 +305,6 @@ O Bundle foi validado, implantado e executado no Databricks Free Edition. Uma
 | Bronze | 1.255 linhas SELIC e 60 IPCA; zero entradas novas e zero inválidos |
 | Silver | mesmas 1.255 e 60 chaves; zero inserts, updates e violações |
 | Gold | 60 meses distintos; zero inserts/updates e 11 janelas 12m nulas |
+
+As consultas, resultados da carga inicial e comparação de duas execuções
+consecutivas estão em [`evidence/README.md`](evidence/README.md).
