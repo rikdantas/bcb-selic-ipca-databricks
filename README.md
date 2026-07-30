@@ -196,3 +196,46 @@ uma reexecução idêntica não produz inserts nem updates:
 
 As colunas `arquivo_origem`, `caminho_origem`, `data_ingestao_origem` e
 `data_atualizacao` preservam a linhagem da versão consolidada.
+
+## Camada Gold
+
+A tabela `gold_selic_ipca_mensal` possui grão de **um mês de referência** e
+chave `mes_referencia`. Para 2020–2024, são esperadas exatamente 60 linhas.
+
+A série 11 representa uma taxa percentual ao dia, enquanto a série 433
+representa variação percentual ao mês. Por isso, a média diária pedida no case
+é exposta como métrica, mas o juro real usa a SELIC composta no mês:
+
+```text
+selic_media_diaria_pct =
+  média aritmética das taxas SELIC diárias do mês
+
+selic_acumulada_mes_pct =
+  100 × (produto(1 + selic_dia_pct / 100) - 1)
+
+juro_real_mes_pct =
+  100 × ((1 + selic_acumulada_mes_pct / 100)
+         / (1 + ipca_mes_pct / 100) - 1)
+```
+
+O juro real usa a fórmula de Fisher, em vez da aproximação por subtração. Os
+acumulados móveis de 12 meses também usam composição de fatores. Como o
+requisito não identifica qual taxa deve ser acumulada, a Gold entrega:
+
+- `selic_acumulada_12m_pct`;
+- `ipca_acumulado_12m_pct`;
+- `juro_real_acumulado_12m_pct`.
+
+Os primeiros 11 meses ficam nulos intencionalmente, pois ainda não existe uma
+janela completa de 12 meses. As métricas são persistidas como
+`DECIMAL(20,10)`; arredondamentos adicionais devem ocorrer somente no consumo.
+
+### Validação da Gold
+
+| Execução | Inserts | Updates | Total | Meses distintos | Janelas 12m nulas |
+|---|---:|---:|---:|---:|---:|
+| Primeira | 60 | 0 | 60 | 60 | 11 |
+| Segunda | 0 | 0 | 60 | 60 | 11 |
+
+O `MERGE` usa `mes_referencia` e só atualiza quando alguma métrica calculada
+muda.
