@@ -263,3 +263,45 @@ Não são usados `assert`, pois ele pode ser desabilitado pelo interpretador.
 
 Após a inclusão das faixas, uma nova execução serverless validou 1.255 chaves
 SELIC e 60 chaves IPCA, com zero violações, inserts e updates nas duas tabelas.
+
+## Workflow e deploy
+
+O arquivo `databricks.yml` define um Databricks Asset Bundle com um job
+serverless e três tasks dependentes:
+
+```text
+bronze → silver → gold
+```
+
+O Bundle sincroniza somente `notebooks/` e `src/`. URL do workspace, usuário e
+credenciais não são versionados; eles vêm do perfil local autenticado na CLI.
+Para validar, publicar e executar:
+
+```bash
+databricks bundle validate --profile <perfil>
+databricks bundle deploy --profile <perfil>
+databricks bundle run bcb_pipeline --profile <perfil>
+```
+
+O job possui os parâmetros `catalog`, `schema`, `volume`, `start_month` e
+`end_month`. Os padrões reproduzem este case, mas podem ser substituídos no
+deploy por variáveis do Bundle:
+
+```bash
+databricks bundle deploy --profile <perfil> \
+  --var="catalog=workspace,schema=bcb_case,volume=landing"
+```
+
+O job limita a concorrência a uma execução para impedir que dois processos
+escrevam simultaneamente nas mesmas tabelas e checkpoints.
+
+### Validação do Workflow
+
+O Bundle foi validado, implantado e executado no Databricks Free Edition. Uma
+única execução serverless concluiu as três tasks em ordem:
+
+| Task | Resultado da reexecução |
+|---|---|
+| Bronze | 1.255 linhas SELIC e 60 IPCA; zero entradas novas e zero inválidos |
+| Silver | mesmas 1.255 e 60 chaves; zero inserts, updates e violações |
+| Gold | 60 meses distintos; zero inserts/updates e 11 janelas 12m nulas |

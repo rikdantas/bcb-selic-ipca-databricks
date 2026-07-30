@@ -1,0 +1,87 @@
+bundle:
+  name: bcb_selic_ipca
+  databricks_cli_version: ">= 1.9.0"
+
+variables:
+  catalog:
+    description: Catálogo do Unity Catalog.
+    default: workspace
+  schema:
+    description: Schema que contém o Volume e as tabelas Delta.
+    default: bcb_case
+  volume:
+    description: Volume que contém os snapshots brutos.
+    default: landing
+  start_month:
+    description: Primeiro mês processado, no formato YYYY-MM-DD.
+    default: "2020-01-01"
+  end_month:
+    description: Último mês processado, no formato YYYY-MM-DD.
+    default: "2024-12-01"
+
+sync:
+  include:
+    - notebooks/*.py
+    - src/**/*.py
+  exclude:
+    - data/**
+    - extract/**
+    - scripts/**
+    - tests/**
+    - README.md
+    - ROADMAP.md
+    - requirements.txt
+
+resources:
+  jobs:
+    bcb_pipeline:
+      name: "bcb-selic-ipca-${bundle.target}"
+      max_concurrent_runs: 1
+
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: schema
+          default: ${var.schema}
+        - name: volume
+          default: ${var.volume}
+        - name: start_month
+          default: ${var.start_month}
+        - name: end_month
+          default: ${var.end_month}
+
+      tasks:
+        - task_key: bronze
+          notebook_task:
+            notebook_path: ./notebooks/01_bronze.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+              schema: "{{job.parameters.schema}}"
+              volume: "{{job.parameters.volume}}"
+
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          notebook_task:
+            notebook_path: ./notebooks/02_silver.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+              schema: "{{job.parameters.schema}}"
+              volume: "{{job.parameters.volume}}"
+
+        - task_key: gold
+          depends_on:
+            - task_key: silver
+          notebook_task:
+            notebook_path: ./notebooks/03_gold.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+              schema: "{{job.parameters.schema}}"
+              volume: "{{job.parameters.volume}}"
+              start_month: "{{job.parameters.start_month}}"
+              end_month: "{{job.parameters.end_month}}"
+
+targets:
+  dev:
+    default: true
+    mode: development

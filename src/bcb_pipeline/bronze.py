@@ -117,5 +117,5 @@ def load_bronze_series(
         "checkpoint": checkpoint_path,
         "total_table": metrics["total"],
         "invalid_records": metrics["invalidos"],
-        "input_rows_last_batch": int(progress.get("numInputRows", 0)),
+        "input_rows_last_batch": int(progress.get("numInputRows") or 0),
     }
