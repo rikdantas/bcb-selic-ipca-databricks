@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .config import PipelineConfig, SeriesConfig, validate_identifier
+from .quality import DataQualityError, validate_numeric_range
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
 
 
-class SilverQualityError(RuntimeError):
+class SilverQualityError(DataQualityError):
     """Violação de qualidade encontrada antes ou depois do MERGE."""
 
 
@@ -192,6 +193,15 @@ def load_silver_series(
         typed_source,
         config.table_name(series.bronze_table),
     )
+    range_violations = validate_numeric_range(
+        dataframe=typed_source,
+        column="valor",
+        minimum=series.plausible_min,
+        maximum=series.plausible_max,
+        rule_name=f"silver_{series.series_id}_faixa_plausivel",
+        sample_columns=("data_referencia", "valor", "caminho_origem"),
+        error_type=SilverQualityError,
+    )
     deduplicated = deduplicate_source(typed_source)
     deduplicated_count = deduplicated.count()
 
@@ -225,4 +235,5 @@ def load_silver_series(
         "inserted": int(operation_metrics.get("numTargetRowsInserted", 0)),
         "updated": int(operation_metrics.get("numTargetRowsUpdated", 0)),
         "invalid_records": 0,
+        "range_violations": range_violations,
     }

@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from .config import PipelineConfig, SeriesConfig
+from .quality import DataQualityError
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
 
 
-class BronzeQualityError(RuntimeError):
+class BronzeQualityError(DataQualityError):
     """Violação de qualidade encontrada após a ingestão Bronze."""
 
 

@@ -239,3 +239,27 @@ janela completa de 12 meses. As métricas são persistidas como
 
 O `MERGE` usa `mes_referencia` e só atualiza quando alguma métrica calculada
 muda.
+
+## Qualidade de dados
+
+As validações levantam `DataQualityError` (ou uma especialização por camada).
+Como a exceção não é capturada pelos notebooks, qualquer violação encerra a
+task com erro e impede a execução das camadas dependentes no Workflow.
+
+| Camada | Regra que causa falha |
+|---|---|
+| Bronze | tabela vazia ou `data`/`valor` nulos ou vazios |
+| Silver | origem vazia, conversão inválida ou dado resgatado pelo Auto Loader |
+| Silver | chave/valor nulo ou chave de negócio duplicada após o `MERGE` |
+| Silver | SELIC fora de 0% a 5% ao dia ou IPCA fora de -20% a 20% ao mês |
+| Gold | mês ausente, duplicado ou quantidade diferente dos 60 meses esperados |
+| Gold | métrica mensal nula ou disponibilidade inconsistente das janelas de 12 meses |
+
+As faixas da Silver são inclusivas e deliberadamente amplas. Elas servem como
+alarme para erro de unidade, sinal ou origem, sem tentar impor uma regra
+econômica definitiva. As mensagens das novas validações reutilizáveis incluem o
+nome da regra, a quantidade de violações e uma amostra de até cinco registros.
+Não são usados `assert`, pois ele pode ser desabilitado pelo interpretador.
+
+Após a inclusão das faixas, uma nova execução serverless validou 1.255 chaves
+SELIC e 60 chaves IPCA, com zero violações, inserts e updates nas duas tabelas.

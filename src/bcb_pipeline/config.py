@@ -26,6 +26,8 @@ class SeriesConfig:
     filename: str
     bronze_table: str
     silver_table: str
+    plausible_min: str
+    plausible_max: str
 
 
 SERIES_CONFIGS = (
@@ -35,6 +37,8 @@ SERIES_CONFIGS = (
         filename="selic.json",
         bronze_table="bronze_selic",
         silver_table="silver_selic",
+        plausible_min="0",
+        plausible_max="5",
     ),
     SeriesConfig(
         series_id=433,
@@ -42,6 +46,8 @@ SERIES_CONFIGS = (
         filename="ipca.json",
         bronze_table="bronze_ipca",
         silver_table="silver_ipca",
+        plausible_min="-20",
+        plausible_max="20",
     ),
 )
 

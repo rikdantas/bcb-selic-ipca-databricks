@@ -6,6 +6,7 @@ from datetime import date
 from typing import TYPE_CHECKING, Any
 
 from .config import PipelineConfig
+from .quality import DataQualityError
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
@@ -14,7 +15,7 @@ GOLD_TABLE = "gold_selic_ipca_mensal"
 DECIMAL_METRIC_TYPE = "decimal(20,10)"
 
 
-class GoldQualityError(RuntimeError):
+class GoldQualityError(DataQualityError):
     """Violação de qualidade encontrada antes ou depois do MERGE Gold."""
 
 
